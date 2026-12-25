@@ -34,6 +34,17 @@
       gates: [[60, 3, "快到 60%，停手等小怪"], [45, 3, "快到 45%，準備鎖潛"]],
       room: "/vonleon", waves: "叫小怪", full: 7,
     },
+    {
+      // 只有網頁版走這裡（Mac 版是 macro/cues.py）。招式沒有通知文字可認，只提醒血量關卡的全圖殺
+      name: "阿卡伊農",
+      skills: [],
+      early: false, stop: [], watch: [], lockAt: 0,
+      gates: [[80, 5, "快到 80%，準備擋全圖殺"], [60, 5, "快到 60%，準備擋全圖殺"],
+        [40, 5, "快到 40%，準備擋全圖殺"], [20, 5, "快到 20%，全圖殺會連放兩次"]],
+      room: "/akairon", waves: "", full: 0,
+      noNotice: true,  // 血條下面沒有「Boss通知」欄
+      once: true,      // 每關整場只放一次，回血再跌下來不會再放
+    },
   ];
   const SELF_ONLY = ["傳送", "小黑屋"];  // 只看得到自己中的
   const HOLD = 10, LIT = 30, AWAY = 3, BACK = 2, BURST = 30, MISSED = 15;
@@ -135,6 +146,7 @@
         return { level: "danger", text: `${reflect.join("、")}中，停手 ${seconds} 秒` };
       }
       const { watch } = this.boss;
+      if (!watch.length) return { level: "info", text: "快到血量關卡會提醒" };
       const unknown = watch.filter((n) => !this.cast.has(n) && !SELF_ONLY.includes(n)
         && (n !== "鎖潛" || this.locks));
       if (unknown.length) return { level: "info", text: `等${unknown.join("、")}施放` };
@@ -158,9 +170,10 @@
       if (percent <= this.boss.lockAt) this.locks = true;
       else if (percent > 90) { this.locks = false; this.wave = 0; }  // 重打一場
       for (const [gate, lead, text] of this.boss.gates) {
-        if (percent > gate + lead + 5) this.gates.delete(gate);
+        if (percent > (this.boss.once ? 90 : gate + lead + 5)) this.gates.delete(gate);
         else if (percent <= gate + lead && !this.gates.has(gate)) {
-          this.gates.add(gate);
+          // 進出黑畫面時會有一兩格讀太低。整場只提醒一次的話不能因此當作過關，不然真的快到時就不說了
+          if (percent > gate || !this.boss.once) this.gates.add(gate);
           if (percent > gate) return text;
         }
       }

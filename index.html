@@ -141,8 +141,9 @@ function look(frame) {
   const img = pen.getImageData(0, 0, width, height);
 
   let hp = bar && V.readBar(img, bar);
+  const isBoss = (box) => tracker.boss.noNotice || V.isQueen(img, box);
   const found = V.findBar(img);
-  if (found && V.isQueen(img, found)) {
+  if (found && isBoss(found)) {
     if (hp === null) boxes = [];  // 還沒定位，或畫面位置變了：重新來過
     boxes = [...boxes.slice(-14), found];
     bar = V.steady(boxes);
@@ -150,8 +151,8 @@ function look(frame) {
   }
   el.status.textContent = bar ? "偵測中" : "偵測中，等 Boss 的血條出現…";
   if (!bar) return;
-  const visible = V.isQueen(img, bar);
-  tracker.feed(V.readSkills(img, bar, glyphs), now, visible);
+  const visible = isBoss(bar);
+  if (tracker.boss.skills.length) tracker.feed(V.readSkills(img, bar, glyphs), now, visible);
   if (hp === null) return;
   shown = { hp, at: now };
   if (visible) { queen = { hp, at: now }; checkGate(hp); }
