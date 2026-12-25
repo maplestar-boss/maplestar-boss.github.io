@@ -1,8 +1,8 @@
 // 從遊戲畫面讀血條與技能文字。img 是 {data, width, height}，data 為 RGBA（就是 ImageData）。
-// 血條的判斷方式與門檻跟 macro/vision.py 相同，改一邊要記得改另一邊。
 (function (root) {
   "use strict";
 
+  // 血條最暗處的紅色主導度 112、空白處 1，取 60 兩邊都安全；有血條時覆蓋率最低 0.71，沒有時最高 0.38
   const MIN_COLOUR = 60, MIN_RED = 90, NEUTRAL = 18, EMPTY = [35, 205];
   const MIN_COVERAGE = 0.55, MAX_GAP = 4;
 
@@ -156,6 +156,40 @@
     return goldRows >= 8 * unit && line >= 0.6;
   }
 
+  // 不是女皇的血條時，現在這條是誰的，都不像就回 null。用血條顏色（色相角度）認。
+  // 傳送到別張地圖時，背景的樹和天空也會湊成一條讀得出百分比的「血條」，但顏色很雜，
+  // 所以要求有色的像素八成以上是同一個顏色
+  const GUARDS = [["米哈逸", 60, 92], ["伊麗娜", 92, 140], ["鷹眼", 185, 225], ["伊卡勒特", 262, 305]];
+  function guardName(img, bar) {
+    const [x0, y0, x1, y1] = toPixels(bar, img), { data, width } = img;
+    const hits = GUARDS.map(() => 0);
+    let total = 0, red = 0;
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+      const p = (y * width + x) * 4, r = data[p], g = data[p + 1], b = data[p + 2];
+      if (!isColoured(r, g, b)) continue;
+      const high = Math.max(r, g, b), span = high - Math.min(r, g, b);
+      const hue = 60 * (high === r ? (g - b) / span : high === g ? 2 + (b - r) / span : 4 + (r - g) / span);
+      total++;
+      if (Math.abs(hue) < 20) red++;
+      GUARDS.forEach(([, low, top], i) => { if (hue >= low && hue < top) hits[i]++; });
+    }
+    if (total < (y1 - y0) * 2) return null;
+    const found = hits.findIndex((n) => n >= total * 0.8);
+    if (found >= 0) return GUARDS[found][0];
+    if (red < total * 0.8) return null;
+    // 奧茲和神獸都是紅的，看頭像分：奧茲是紅頭髮。小地圖會蓋住血條左端，左右多留一點
+    const unit = bar.w * width / 1156, left = bar.x * width, bottom = (bar.y + bar.h) * img.height;
+    let size = 0, hair = 0;
+    for (let y = Math.round(bottom + 9 * unit); y < Math.min(img.height, Math.round(bottom + 33 * unit)); y++) {
+      for (let x = Math.max(0, Math.round(left - 110 * unit)); x < Math.round(left - 20 * unit); x++) {
+        const p = (y * width + x) * 4;
+        size++;
+        if (data[p] - Math.max(data[p + 1], data[p + 2]) >= 25) hair++;
+      }
+    }
+    return size && hair >= size * 0.2 ? "奧茲" : "神獸";
+  }
+
   // 血條重新出現時，遊戲會用暗灰色重播上一則舊通知。拿金色標籤的亮度當基準來分
   function isFresh(img, bar) {
     const [bx0, , bx1] = toPixels(bar, img), by0 = barTop(img, bar);
@@ -296,7 +330,7 @@
     return [...found];
   }
 
-  const api = { findBar, steady, readBar, isQueen, isFresh, readSkills, noticeField, chatField, match, normalise, prepare };
+  const api = { findBar, steady, readBar, isQueen, guardName, isFresh, readSkills, noticeField, chatField, match, normalise, prepare };
   if (typeof module !== "undefined") module.exports = api;
   else root.BossVision = api;
 })(typeof self !== "undefined" ? self : this);

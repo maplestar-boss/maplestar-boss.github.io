@@ -36,6 +36,7 @@
   #board .row { justify-content: space-between; flex-wrap: nowrap; }
   #board .dim { font-size: .85em; }
   #hp { font-size: 1.8em; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  #source.guard { color: var(--accent); font-weight: 600; }
   .danger { color: var(--danger); } .warn { color: var(--warn); }
   #alert {
     font-size: 1.4em; font-weight: 700; line-height: 1.3; padding: .2em .4em; border-radius: 6px;
@@ -111,7 +112,7 @@ const seconds = () => performance.now() / 1000;
 
 let tracker = new Tracker();
 let room = null, track = null, bar = null, size = "", boxes = [];
-let shown = null;        // 自己畫面上的血條 {hp, at}，可能是團長的
+let shown = null;        // 自己畫面上的血條 {hp, at, who}，who 是團長或神獸的名字
 let queen = null;        // 自己看到的 boss 血量 {hp, at}
 let mateHp = null;       // 隊友看到的 boss 血量 {hp, at}
 let notice = null;       // 血量關卡提醒 {text, until}
@@ -154,7 +155,14 @@ function look(frame) {
   const visible = isBoss(bar);
   if (tracker.boss.skills.length) tracker.feed(V.readSkills(img, bar, glyphs), now, visible);
   if (hp === null) return;
-  shown = { hp, at: now };
+  let who = "";
+  if (!visible && tracker.boss.guards) {
+    who = V.guardName(img, bar);
+    // 快倒下時剩太少認不準，血量接得上就當作同一個
+    if ((!who || hp < 3) && recent(shown, 2) !== null && Math.abs(shown.hp - hp) <= 3) who = shown.who || who;
+    if (!who) return;  // 不是血條，是別張地圖的背景
+  }
+  shown = { hp, at: now, who };
   if (visible) { queen = { hp, at: now }; checkGate(hp); }
 }
 
@@ -262,11 +270,12 @@ function choose() {
 
 function render() {
   const now = seconds(), own = recent(shown, 2), mate = recent(mateHp, 5);
-  const hp = own ?? mate;
+  const hp = own ?? mate, boss = mate ?? (queen && queen.hp);
   el.hp.textContent = hp === null ? "—" : `${hp.toFixed(1)}%`;
   el.hp.className = hp === null || hp >= 50 ? "" : hp >= 20 ? "warn" : "danger";
+  el.source.className = own !== null && shown.who ? "dim guard" : "dim";
   el.source.textContent = own === null && mate !== null ? "隊友看到的血量"
-    : own !== null && recent(queen, 2) === null ? `團長${mate === null ? "" : `，Boss ${mate.toFixed(1)}%（隊友）`}`
+    : own !== null && shown.who ? shown.who + (boss === null ? "" : `　女皇 ${boss.toFixed(1)}%`)
     : own !== null ? "" : !track ? "沒有在偵測" : bar ? "看不到血條" : "等血條出現";
 
   const full = tracker.waveAlert();

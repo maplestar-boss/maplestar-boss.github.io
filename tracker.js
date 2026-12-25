@@ -1,9 +1,13 @@
-// 技能倒數與提醒。規則跟 macro/skills.py 的 SkillTracker 相同，改一邊要記得改另一邊。
+// 技能倒數與提醒。看到新的施放就重新起算，不自己猜下一輪：boss 前面沒人時不會放招，
+// 所以倒數歸零代表「隨時會放」，不是「剛放了」。
 // 時間一律是秒，由呼叫端傳入 now。
 (function (root) {
   "use strict";
 
-  // 欄位意思見 macro/skills.py 的 Boss
+  // period 週期、lasts 效果持續（秒，0 = 不顯示）。stop 效果還在就不能打；watch 空檔算到這幾招
+  // 最早的那一招；lockAt 血量到這裡以下才會放鎖潛；gates [關卡, 提早幾個百分點說, 要說的話]；
+  // room 房號後綴，同名招式秒數不同，不同王不能混在一起；waves 要數第幾波的招式，full 幾波算滿；
+  // early 有沒有可能不到一輪就提早放
   const BOSSES = [
     {
       name: "西格諾斯",
@@ -16,6 +20,8 @@
         { name: "米哈逸", period: 70, lasts: 10 },
       ],
       early: true,  // 團長倒下後反盾會提早
+      guards: true,  // 團長和神獸的血條會取代她的
+      // 10% 沒秒掉會回到半血。抓得比較早，因為實戰影片裡有半秒內從 15% 打穿的
       stop: ["反盾", "米哈逸"], watch: ["反盾", "變豬", "鎖潛", "傳送"], lockAt: 50,
       gates: [[50, 3, "快到 50%，準備鎖潛活屍"], [10, 6, "快到 10%，小心回血"]],
       room: "", waves: "", full: 0,
@@ -35,7 +41,7 @@
       room: "/vonleon", waves: "叫小怪", full: 7,
     },
     {
-      // 只有網頁版走這裡（Mac 版是 macro/cues.py）。招式沒有通知文字可認，只提醒血量關卡的全圖殺
+      // 招式沒有通知文字可認，只提醒血量關卡的全圖殺
       name: "阿卡伊農",
       skills: [],
       early: false, stop: [], watch: [], lockAt: 0,
@@ -47,7 +53,12 @@
     },
   ];
   const SELF_ONLY = ["傳送", "小黑屋"];  // 只看得到自己中的
-  const HOLD = 10, LIT = 30, AWAY = 3, BACK = 2, BURST = 30, MISSED = 15;
+  const HOLD = 10;    // 文字消失超過這麼久再出現才算新的一次；隊友的時間差在這之內也當成同一次
+  const LIT = 30;     // 通知最久亮過 23.5 秒，離上次施放比這短的一定是同一次
+  const AWAY = 3;     // 血條消失超過這麼久再出現，當作剛從別張地圖回來
+  const BACK = 2;     // 剛回來這幾秒內，遊戲會把上一則舊通知亮著重播一次
+  const BURST = 30;   // 收尾爆發要的空檔：惡殺綁 8 秒接魔消，再加跑位
+  const MISSED = 15;  // SELF_ONLY 的招式過這麼久沒看到就是別人中了，不再等它
 
   class Tracker {
     constructor(boss = BOSSES[0]) {

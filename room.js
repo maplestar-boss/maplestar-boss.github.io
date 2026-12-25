@@ -1,4 +1,4 @@
-// 房號同步的網頁端。封包格式與檢查規則跟 macro/room.py 相同。
+// 房號同步，透過公開的 MQTT 轉送站。誰都能送東西進來，收到的內容都要檢查。
 (function (root) {
   "use strict";
   const { BOSSES, MISSED } = typeof module !== "undefined" ? require("./tracker.js") : root.BossTracker;
