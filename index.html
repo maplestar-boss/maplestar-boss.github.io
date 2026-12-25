@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>楓星Boss助手</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #15171c; --panel: #1f232b; --line: #343a46; --text: #eceff4; --dim: #9aa3b2;
+    --danger: #ff5d5d; --warn: #f5a742; --good: #4cc38a; --accent: #d9b44a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+  }
+  main { max-width: 520px; margin: 0 auto; padding: 24px 16px 40px; display: grid; gap: 16px; }
+  h1 { font-size: 20px; margin: 0; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  input[type=text], select {
+    padding: 8px 10px; font: inherit;
+    background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+  }
+  input[type=text] { width: 9.5em; letter-spacing: .08em; text-transform: uppercase; }
+  button {
+    font: inherit; padding: 8px 14px; border-radius: 6px; cursor: pointer;
+    background: var(--panel); color: var(--text); border: 1px solid var(--line);
+  }
+  button:hover { border-color: var(--dim); }
+  button.main { background: var(--accent); border-color: var(--accent); color: #1b1606; font-weight: 600; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .dim { color: var(--dim); font-size: 13px; }
+  /* 面板裡一律用 em，浮動視窗拉大時整塊一起放大 */
+  #board { display: grid; gap: .5em; padding: .7em; background: var(--panel); border-radius: 10px; }
+  #board .row { justify-content: space-between; flex-wrap: nowrap; }
+  #board .dim { font-size: .85em; }
+  #hp { font-size: 1.8em; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .danger { color: var(--danger); } .warn { color: var(--warn); }
+  #alert {
+    font-size: 1.4em; font-weight: 700; line-height: 1.3; padding: .2em .4em; border-radius: 6px;
+    text-align: center; white-space: nowrap; overflow: hidden; background: var(--line); color: #fff;
+  }
+  #alert.long { font-size: 1.1em; line-height: 1.65; }
+  #alert.danger, #skills .active { background: #c22f35; }
+  #alert.warn { background: #96600f; } #alert.good { background: #1f7a50; }
+  #skills { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4em; }
+  #skills button { padding: .3em 0; border-radius: 6px; background: var(--bg); text-align: center; line-height: 1.3; white-space: nowrap; }
+  #skills b { display: block; font-size: 1.45em; font-variant-numeric: tabular-nums; }
+  #skills span { font-size: .85em; }
+  #skills .unknown { color: var(--dim); border-color: transparent; background: none; }
+  #skills .due b { color: var(--warn); }
+  #skills .soon { background: #96600f; border-color: #96600f; color: #fff; }
+  #skills .active { border-color: #c22f35; color: #fff; }
+  body.float { display: grid; height: 100vh; font-size: min(5vw, 6.5vh); overflow: hidden; background: var(--panel); }
+  body.float #board { align-content: center; border-radius: 0; }
+  ol { margin: 0; padding-left: 1.3em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>楓星Boss助手</h1>
+
+  <div class="row">
+    <label for="boss">Boss</label>
+    <select id="boss"></select>
+  </div>
+
+  <div class="row">
+    <label for="code">房號</label>
+    <input type="text" id="code" maxlength="12" autocomplete="off" spellcheck="false">
+    <button id="join">加入</button>
+    <button id="create">開新房</button>
+    <span id="room" class="dim" role="status"></span>
+  </div>
+
+  <div class="row">
+    <button id="share" class="main">分享遊戲視窗</button>
+    <button id="float">浮動視窗</button>
+    <label><input type="checkbox" id="voice"> 語音提醒</label>
+  </div>
+  <div id="status" class="dim" role="status">還沒開始偵測</div>
+
+  <div id="slot">
+    <div id="board">
+      <div class="row"><span id="hp">—</span><span id="source" class="dim"></span></div>
+      <div id="alert"></div>
+      <div id="skills"></div>
+    </div>
+  </div>
+
+  <ol class="dim">
+    <li>用 Chrome 或 Edge 開啟，選要打的王，輸入隊友給的房號按「加入」。隊友要選同一隻王才會同步。</li>
+    <li>按「分享遊戲視窗」，在「視窗」分頁選楓星，不要選整個螢幕。遊戲不要縮到最小。</li>
+    <li>Boss 血條完整露出來、血量約三成以上時會自動定位，不用校正。</li>
+    <li>點技能格可以手動對時。畫面只在你的電腦上分析，送給隊友的只有技能秒數和血量。</li>
+  </ol>
+</main>
+
+<script src="vision.js"></script>
+<script src="glyphs.js"></script>
+<script src="tracker.js"></script>
+<script src="room.js"></script>
+<script>
+"use strict";
+const { BOSSES, Tracker } = BossTracker, V = BossVision, R = BossRoom;
+const glyphs = V.prepare(BossGlyphs);
+// 浮動視窗會把面板搬到另一個文件，先抓住元素，之後不再用 id 找
+const el = Object.fromEntries([...document.querySelectorAll("[id]")].map((e) => [e.id, e]));
+const seconds = () => performance.now() / 1000;
+
+let tracker = new Tracker();
+let room = null, track = null, bar = null, size = "", boxes = [];
+let shown = null;        // 自己畫面上的血條 {hp, at}，可能是團長的
+let queen = null;        // 自己看到的 boss 血量 {hp, at}
+let mateHp = null;       // 隊友看到的 boss 血量 {hp, at}
+let notice = null;       // 血量關卡提醒 {text, until}
+const mates = new Map(); // 隊友編號 → 最近一次收到的時刻
+let words = [];
+
+const recent = (entry, limit) => (entry && seconds() - entry.at < limit ? entry.hp : null);
+
+function checkGate(hp) {
+  const text = tracker.hpAlert(hp);
+  if (text) { notice = { text, until: seconds() + 6 }; words.push(text); }
+}
+
+// -- 偵測 ------------------------------------------------------------------
+
+const canvas = new OffscreenCanvas(1, 1), pen = canvas.getContext("2d", { willReadFrequently: true });
+
+function look(frame) {
+  const width = frame.displayWidth, height = frame.displayHeight, now = seconds();
+  if (size !== `${width}x${height}`) {
+    size = `${width}x${height}`;
+    canvas.width = width; canvas.height = height;
+    bar = null;
+    boxes = [];
+  }
+  pen.drawImage(frame, 0, 0, width, height);
+  const img = pen.getImageData(0, 0, width, height);
+
+  let hp = bar && V.readBar(img, bar);
+  const found = V.findBar(img);
+  if (found && V.isQueen(img, found)) {
+    if (hp === null) boxes = [];  // 還沒定位，或畫面位置變了：重新來過
+    boxes = [...boxes.slice(-14), found];
+    bar = V.steady(boxes);
+    hp = V.readBar(img, bar);
+  }
+  el.status.textContent = bar ? "偵測中" : "偵測中，等 Boss 的血條出現…";
+  if (!bar) return;
+  const visible = V.isQueen(img, bar);
+  tracker.feed(V.readSkills(img, bar, glyphs), now, visible);
+  if (hp === null) return;
+  shown = { hp, at: now };
+  if (visible) { queen = { hp, at: now }; checkGate(hp); }
+}
+
+async function share() {
+  if (track) return stopSharing();
+  if (!window.MediaStreamTrackProcessor || !navigator.mediaDevices?.getDisplayMedia) {
+    el.status.textContent = "這個瀏覽器不支援偵測，請改用電腦版 Chrome 或 Edge。";
+    return;
+  }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { max: 5 } }, audio: false });
+  } catch (error) {
+    el.status.textContent = error.name === "NotAllowedError" ? "沒有選擇視窗，還沒開始偵測" : `無法分享：${error.message}`;
+    return;
+  }
+  const mine = track = stream.getVideoTracks()[0];
+  el.share.textContent = "停止偵測";
+  mine.addEventListener("ended", () => { if (track === mine) stopSharing(); });
+
+  // 跟著畫面走而不是跟計時器：玩遊戲時這個分頁在背景，計時器會被瀏覽器拖慢
+  const reader = new MediaStreamTrackProcessor({ track: mine }).readable.getReader();
+  for (let last = 0; ;) {
+    const { done, value: frame } = await reader.read();
+    if (done) return;
+    try {
+      if (track === mine && performance.now() - last >= 450) { last = performance.now(); look(frame); }
+    } finally { frame.close(); }
+  }
+}
+
+function stopSharing() {
+  track.stop();
+  track = null;
+  el.share.textContent = "分享遊戲視窗";
+  el.status.textContent = "已停止偵測";
+}
+
+// -- 房號 ------------------------------------------------------------------
+
+function leave() {
+  room.close();
+  room = null;
+  mates.clear();
+  mateHp = null;
+  el.join.textContent = "加入";
+  el.code.disabled = false;
+  el.room.textContent = "";
+}
+
+function join() {
+  if (room) return leave();
+  const code = R.cleanCode(el.code.value);
+  if (!code) { el.room.textContent = "房號是 8 個英文字母或數字"; return; }
+  el.code.value = code;
+  el.code.disabled = true;
+  el.join.textContent = "離開";
+  el.room.textContent = "連線中…";
+  room = new R.Room(code, {
+    boss: tracker.boss,
+    snapshot: () => {
+      const hp = recent(queen, 2);
+      return { ages: tracker.ages(seconds()), hp: hp === null ? null : Math.round(hp * 10) / 10 };
+    },
+    onStatus: (connected) => {
+      mates.clear();
+      el.room.textContent = connected ? "已連線" : "斷線，重連中…";
+    },
+    onState: (state) => {
+      const now = seconds();
+      mates.set(state.id, now);
+      tracker.merge(state.ages, now);
+      if (state.hp === null) return;
+      mateHp = { hp: state.hp, at: now };
+      if (recent(queen, 2) === null) checkGate(state.hp);
+    },
+  });
+}
+
+// -- 畫面 ------------------------------------------------------------------
+
+let cells = [];
+
+const makeCells = () => tracker.boss.skills.map((skill) => {
+  const button = document.createElement("button"), left = document.createElement("b");
+  const name = document.createElement("span");
+  button.append(name, left);
+  button.title = "看到施放時點一下，重新起算";
+  button.onclick = () => { tracker.mark(skill.name, seconds()); render(); };
+  el.skills.append(button);
+  return { skill, button, name, left };
+});
+
+function choose() {
+  const joined = room !== null;
+  if (joined) leave();
+  tracker = new Tracker(BOSSES[el.boss.selectedIndex]);
+  shown = queen = notice = null;
+  words = [];
+  el.skills.replaceChildren();
+  cells = makeCells();
+  if (joined) join();  // 房號不變，換到新的王那邊
+  render();
+}
+
+function render() {
+  const now = seconds(), own = recent(shown, 2), mate = recent(mateHp, 5);
+  const hp = own ?? mate;
+  el.hp.textContent = hp === null ? "—" : `${hp.toFixed(1)}%`;
+  el.hp.className = hp === null || hp >= 50 ? "" : hp >= 20 ? "warn" : "danger";
+  el.source.textContent = own === null && mate !== null ? "隊友看到的血量"
+    : own !== null && recent(queen, 2) === null ? `團長${mate === null ? "" : `，Boss ${mate.toFixed(1)}%（隊友）`}`
+    : own !== null ? "" : !track ? "沒有在偵測" : bar ? "看不到血條" : "等血條出現";
+
+  const full = tracker.waveAlert();
+  if (full) { notice = { text: full, until: now + 6 }; words.push(full); }
+  const alert = notice && notice.until > now ? { level: "warn", text: notice.text } : tracker.window(now);
+  el.alert.textContent = alert.text;
+  el.alert.className = `${alert.level} ${alert.text.length > 11 ? "long" : ""}`;
+
+  for (const { skill, button, name, left } of cells) {
+    const rest = tracker.left(skill.name, now), active = tracker.activeLeft(skill.name, now);
+    // 效果還在比下次什麼時候放重要，下次的秒數縮到名稱旁邊
+    name.textContent = skill.name + (active > 0 ? ` 下次${Math.ceil(rest)}`
+      : skill.name === tracker.boss.waves && tracker.wave ? `第${tracker.wave}波` : "");
+    left.textContent = active > 0 ? `生效${Math.ceil(active)}` : rest === null ? "—" : rest <= 0 ? "隨時" : Math.ceil(rest);
+    button.className = active > 0 ? "active" : rest === null ? "unknown" : rest <= 0 ? "due" : rest <= 10 ? "soon" : "";
+  }
+  if (mates.size) {
+    for (const [id, at] of mates) if (now - at > 5) mates.delete(id);
+    el.room.textContent = `隊友 ${mates.size} 人`;
+  }
+}
+
+function speak() {
+  if (speechSynthesis.speaking) return;  // 還在念就等下一輪，不要互相打斷
+  const say = [...words, ...tracker.due(10, seconds())];
+  words = [];
+  if (!say.length || !el.voice.checked) return;
+  const speech = new SpeechSynthesisUtterance(say.map((w) => `注意${w}`).join("，"));
+  speech.lang = "zh-TW";
+  speechSynthesis.speak(speech);
+}
+
+// 計時放在 Worker，分頁在背景時才不會被拖慢
+let beat = 0;
+new Worker(URL.createObjectURL(new Blob(["setInterval(() => postMessage(0), 250)"]))).onmessage = () => {
+  render();
+  speak();
+  if (room && ++beat % 4 === 0) room.tick();
+};
+
+async function float() {
+  if (!window.documentPictureInPicture) { el.status.textContent = "這個瀏覽器不支援浮動視窗，請更新 Chrome 或 Edge。"; return; }
+  if (documentPictureInPicture.window) return documentPictureInPicture.window.close();
+  const pip = await documentPictureInPicture.requestWindow({ width: 300, height: 232 });
+  pip.document.head.append(document.querySelector("style").cloneNode(true));
+  pip.document.title = "楓星Boss助手";
+  pip.document.body.className = "float";
+  pip.document.body.append(el.board);
+  pip.addEventListener("pagehide", () => el.slot.append(el.board));
+}
+
+el.share.onclick = share;
+el.float.onclick = float;
+el.join.onclick = join;
+el.create.onclick = () => { if (room) leave(); el.code.value = R.newCode(); join(); };
+el.code.onkeydown = (event) => { if (event.key === "Enter") join(); };
+const linked = R.cleanCode(location.hash.slice(1));  // 網址後面加 #房號 可以直接帶入
+if (linked) el.code.value = linked;
+for (const boss of BOSSES) el.boss.append(new Option(boss.name));
+el.boss.onchange = choose;
+choose();
+</script>
+</body>
+</html>
