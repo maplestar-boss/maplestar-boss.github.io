@@ -131,14 +131,15 @@ function checkGate(hp) {
 const canvas = new OffscreenCanvas(1, 1), pen = canvas.getContext("2d", { willReadFrequently: true });
 
 function look(frame) {
-  const width = frame.displayWidth, height = frame.displayHeight, now = seconds();
+  // 寬螢幕時血條和聊天框仍排在正中間 16:9 的範圍內，只取那一塊來看
+  const height = frame.displayHeight, width = Math.min(frame.displayWidth, Math.round(height * 16 / 9)), now = seconds();
   if (size !== `${width}x${height}`) {
     size = `${width}x${height}`;
     canvas.width = width; canvas.height = height;
     bar = null;
     boxes = [];
   }
-  pen.drawImage(frame, 0, 0, width, height);
+  pen.drawImage(frame, Math.round((width - frame.displayWidth) / 2), 0, frame.displayWidth, height);
   const img = pen.getImageData(0, 0, width, height);
 
   let hp = bar && V.readBar(img, bar);
