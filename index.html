@@ -18,11 +18,15 @@
   main { max-width: 520px; margin: 0 auto; padding: 24px 16px 40px; display: grid; gap: 16px; }
   h1 { font-size: 20px; margin: 0; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  input[type=text], select {
+  input:not([type=checkbox]), select {
     padding: 8px 10px; font: inherit;
     background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
   }
   input[type=text] { width: 9.5em; letter-spacing: .08em; text-transform: uppercase; }
+  input[type=number] { width: 4em; }
+  :disabled { opacity: .55; }
+  #tip { margin: 0; padding: 10px 12px; background: var(--panel); border: 1px solid var(--warn); border-radius: 6px; }
+  #tip:empty { display: none; }
   button {
     font: inherit; padding: 8px 14px; border-radius: 6px; cursor: pointer;
     background: var(--panel); color: var(--text); border: 1px solid var(--line);
@@ -36,7 +40,9 @@
   #board .row { justify-content: space-between; flex-wrap: nowrap; }
   #board .dim { font-size: .85em; }
   #hp { font-size: 1.8em; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
-  #source.guard { color: var(--accent); font-weight: 600; }
+  #who { font-size: 1.5em; font-weight: 700; color: var(--accent); }
+  #who:not(:empty) { margin-right: .3em; }
+  #board .row > * { white-space: nowrap; }
   .danger { color: var(--danger); } .warn { color: var(--warn); }
   #alert {
     font-size: 1.4em; font-weight: 700; line-height: 1.3; padding: .2em .4em; border-radius: 6px;
@@ -49,7 +55,11 @@
   #skills button { padding: .3em 0; border-radius: 6px; background: var(--bg); text-align: center; line-height: 1.3; white-space: nowrap; }
   #skills b { display: block; font-size: 1.45em; font-variant-numeric: tabular-nums; }
   #skills span { font-size: .85em; }
-  #skills .unknown { color: var(--dim); border-color: transparent; background: none; }
+  /* 虛線框 = 沒有記錄到；橘色的可能是漏認 */
+  #skills .missing, #skills .late, #skills .later, #skills .manual { background: none; border-style: dashed; border-color: var(--dim); }
+  #skills .missing, #skills .late { border-color: var(--warn); color: var(--warn); }
+  #skills .later, #skills .manual { color: var(--dim); }
+  #skills .fresh { background: #1f7a50; border-color: #1f7a50; color: #fff; }
   #skills .due b { color: var(--warn); }
   #skills .soon { background: #96600f; border-color: #96600f; color: #fff; }
   #skills .active { border-color: #c22f35; color: #fff; }
@@ -66,6 +76,7 @@
     <label for="boss">Boss</label>
     <select id="boss"></select>
   </div>
+  <p id="tip"></p>
 
   <div class="row">
     <label for="code">房號</label>
@@ -78,23 +89,28 @@
   <div class="row">
     <button id="share" class="main">分享遊戲視窗</button>
     <button id="float">浮動視窗</button>
+  </div>
+  <div class="row">
     <label><input type="checkbox" id="voice"> 語音提醒</label>
+    <label>提早 <input type="number" id="ahead" min="3" max="30"> 秒</label>
+    <span id="aheadBy" class="dim"></span>
   </div>
   <div id="status" class="dim" role="status">還沒開始偵測</div>
 
   <div id="slot">
     <div id="board">
-      <div class="row"><span id="hp">—</span><span id="source" class="dim"></span></div>
+      <div class="row"><span><span id="who"></span><span id="hp">—</span></span><span id="source" class="dim"></span></div>
       <div id="alert"></div>
       <div id="skills"></div>
     </div>
   </div>
 
   <ol class="dim">
-    <li>用 Chrome 或 Edge 開啟，選要打的王，輸入隊友給的房號按「加入」。隊友要選同一隻王才會同步。</li>
+    <li>用 Chrome 或 Edge 開啟，選要打的王，輸入隊友給的房號按「加入」。按「開新房」的人是隊長，房間裡打哪隻王、語音提早幾秒，都由隊長決定，其他人會自動跟著換。語音要不要開由每個人自己勾。</li>
     <li>按「分享遊戲視窗」，在「視窗」分頁選楓星，不要選整個螢幕。遊戲不要縮到最小。</li>
-    <li>Boss 血條完整露出來、血量約三成以上時會自動定位，不用校正。</li>
-    <li>點技能格可以手動對時。畫面只在你的電腦上分析，送給隊友的只有技能秒數和血量。</li>
+    <li>Boss 血條完整露出來時會自動定位，不用校正。</li>
+    <li>技能格有 ✓ 或紅底是有記錄到。橘色虛線框是沒記錄到：「未記錄」是還沒看過，「逾時」是到時間了卻沒看到。活屍、傳送、小黑屋要有人中招才看得到。</li>
+    <li>點技能格可以手動對時，米哈逸只能手動。畫面只在你的電腦上分析，送給隊友的只有技能秒數和血量。</li>
   </ol>
 </main>
 
@@ -112,10 +128,13 @@ const seconds = () => performance.now() / 1000;
 
 let tracker = new Tracker();
 let room = null, track = null, bar = null, size = "", boxes = [];
-let shown = null;        // 自己畫面上的血條 {hp, at, who}，who 是團長或神獸的名字
+let shown = null;        // 自己畫面上的血條 {hp, at, who, more}，who 是團長或神獸的名字，more 是後面還有一層血
 let queen = null;        // 自己看到的 boss 血量 {hp, at}
 let mateHp = null;       // 隊友看到的 boss 血量 {hp, at}
 let notice = null;       // 血量關卡提醒 {text, until}
+let lead = false;        // 自己是不是隊長
+let ahead = 10;          // 語音提早幾秒說，有隊長時跟隊長的
+let leader = null;       // 隊長的隊友編號，不在 mates 裡就是離線了
 const mates = new Map(); // 隊友編號 → 最近一次收到的時刻
 let words = [];
 
@@ -142,19 +161,31 @@ function look(frame) {
   pen.drawImage(frame, Math.round((width - frame.displayWidth) / 2), 0, frame.displayWidth, height);
   const img = pen.getImageData(0, 0, width, height);
 
+  if (tracker.boss.any) {
+    const read = V.readAny(img);
+    if (read) { shown = { ...read, at: now, who: "" }; queen = { hp: read.hp, at: now }; }
+    el.status.textContent = recent(shown, 2) === null ? "偵測中，等 Boss 的血條出現…" : "偵測中";
+    return;
+  }
+
   let hp = bar && V.readBar(img, bar);
   const isBoss = (box) => tracker.boss.noNotice || V.isQueen(img, box);
-  const found = V.findBar(img);
-  if (found && isBoss(found)) {
+  let found = V.findBar(img);
+  found = found && isBoss(found) ? found : null;
+  if (!bar && !found) {  // 血剩不到三成或只看得到團長時 findBar 找不到，改用血條外框找
+    const box = V.readAny(img)?.box;
+    if (box && (isBoss(box) || (tracker.boss.guards && V.guardName(img, box)))) found = box;
+  }
+  if (found) {
     if (hp === null) boxes = [];  // 還沒定位，或畫面位置變了：重新來過
     boxes = [...boxes.slice(-14), found];
     bar = V.steady(boxes);
     hp = V.readBar(img, bar);
   }
   el.status.textContent = bar ? "偵測中" : "偵測中，等 Boss 的血條出現…";
+  const visible = bar !== null && isBoss(bar);
+  if (tracker.boss.skills.length) tracker.feed(V.readSkills(img, bar ?? V.USUAL, glyphs), now, visible);
   if (!bar) return;
-  const visible = isBoss(bar);
-  if (tracker.boss.skills.length) tracker.feed(V.readSkills(img, bar, glyphs), now, visible);
   if (hp === null) return;
   let who = "";
   if (!visible && tracker.boss.guards) {
@@ -206,13 +237,15 @@ function stopSharing() {
 
 function leave() {
   room.close();
-  room = null;
+  room = leader = mateHp = null;
+  lead = false;
   mates.clear();
-  mateHp = null;
   el.join.textContent = "加入";
   el.code.disabled = false;
   el.room.textContent = "";
 }
+
+const role = () => (lead ? "，你是隊長" : mates.has(leader) ? "，跟著隊長的設定" : "");
 
 function join() {
   if (room) return leave();
@@ -222,19 +255,28 @@ function join() {
   el.code.disabled = true;
   el.join.textContent = "離開";
   el.room.textContent = "連線中…";
+  lead = sessionStorage.getItem("lead") === code;  // 隊長重新整理網頁再加入，還是隊長
   room = new R.Room(code, {
-    boss: tracker.boss,
     snapshot: () => {
       const hp = recent(queen, 2);
-      return { ages: tracker.ages(seconds()), hp: hp === null ? null : Math.round(hp * 10) / 10 };
+      return { boss: tracker.boss.name, lead, ahead, ages: tracker.ages(seconds()), hp: hp === null ? null : Math.round(hp * 10) / 10 };
     },
     onStatus: (connected) => {
       mates.clear();
-      el.room.textContent = connected ? "已連線" : "斷線，重連中…";
+      el.room.textContent = connected ? `已連線${role()}` : "斷線，重連中…";
     },
     onState: (state) => {
       const now = seconds();
       mates.set(state.id, now);
+      if (state.lead && !lead && (leader === state.id || !mates.has(leader))) {
+        leader = state.id;
+        if (state.boss !== tracker.boss.name) {
+          el.boss.selectedIndex = BOSSES.findIndex((b) => b.name === state.boss);
+          choose();
+        }
+        if (state.ahead !== null) setAhead(state.ahead);
+      }
+      if (state.boss !== tracker.boss.name) return;
       tracker.merge(state.ages, now);
       if (state.hp === null) return;
       mateHp = { hp: state.hp, at: now };
@@ -257,15 +299,18 @@ const makeCells = () => tracker.boss.skills.map((skill) => {
   return { skill, button, name, left };
 });
 
+function setAhead(value) {
+  ahead = Math.min(30, Math.max(3, Math.round(value) || 10));
+  el.ahead.value = ahead;
+}
+
 function choose() {
-  const joined = room !== null;
-  if (joined) leave();
   tracker = new Tracker(BOSSES[el.boss.selectedIndex]);
-  shown = queen = notice = null;
+  el.tip.textContent = tracker.boss.tip ?? "";
+  shown = queen = mateHp = notice = null;
   words = [];
   el.skills.replaceChildren();
   cells = makeCells();
-  if (joined) join();  // 房號不變，換到新的王那邊
   render();
 }
 
@@ -273,11 +318,12 @@ function render() {
   const now = seconds(), own = recent(shown, 2), mate = recent(mateHp, 5);
   const hp = own ?? mate, boss = mate ?? (queen && queen.hp);
   el.hp.textContent = hp === null ? "—" : `${hp.toFixed(1)}%`;
-  el.hp.className = hp === null || hp >= 50 ? "" : hp >= 20 ? "warn" : "danger";
-  el.source.className = own !== null && shown.who ? "dim guard" : "dim";
+  el.hp.className = hp === null || hp >= 50 || (own !== null && shown.more) ? "" : hp >= 20 ? "warn" : "danger";
+  el.who.textContent = own === null ? "" : shown.who;
   el.source.textContent = own === null && mate !== null ? "隊友看到的血量"
-    : own !== null && shown.who ? shown.who + (boss === null ? "" : `　女皇 ${boss.toFixed(1)}%`)
-    : own !== null ? "" : !track ? "沒有在偵測" : bar ? "看不到血條" : "等血條出現";
+    : own !== null && shown.who ? (boss === null ? "" : `女皇 ${boss.toFixed(1)}%`)
+    : own !== null ? (shown.more ? "打完還有下一條" : "") : !track ? "沒有在偵測" : bar ? "看不到血條" : "等血條出現";
+  el.source.className = own === null && mate === null ? "dim warn" : "dim";
 
   const full = tracker.waveAlert();
   if (full) { notice = { text: full, until: now + 6 }; words.push(full); }
@@ -286,22 +332,28 @@ function render() {
   el.alert.className = `${alert.level} ${alert.text.length > 11 ? "long" : ""}`;
 
   for (const { skill, button, name, left } of cells) {
-    const rest = tracker.left(skill.name, now), active = tracker.activeLeft(skill.name, now);
+    const rest = Math.ceil(tracker.left(skill.name, now)), state = tracker.state(skill.name, now);
     // 效果還在比下次什麼時候放重要，下次的秒數縮到名稱旁邊
-    name.textContent = skill.name + (active > 0 ? ` 下次${Math.ceil(rest)}`
+    name.textContent = (["", "fresh", "soon", "due"].includes(state) ? "✓" : "") + skill.name + (state === "active" ? ` 下次${rest}`
       : skill.name === tracker.boss.waves && tracker.wave ? `第${tracker.wave}波` : "");
-    left.textContent = active > 0 ? `生效${Math.ceil(active)}` : rest === null ? "—" : rest <= 0 ? "隨時" : Math.ceil(rest);
-    button.className = active > 0 ? "active" : rest === null ? "unknown" : rest <= 0 ? "due" : rest <= 10 ? "soon" : "";
+    left.textContent = {
+      missing: "未記錄", later: `${skill.from}%後`, manual: "手動", due: "隨時",
+      late: `逾時${Math.floor(tracker.late(skill.name, now))}`,
+      active: `生效${Math.ceil(tracker.activeLeft(skill.name, now))}`,
+    }[state] ?? rest;
+    button.className = state;
   }
   if (mates.size) {
     for (const [id, at] of mates) if (now - at > 5) mates.delete(id);
-    el.room.textContent = `隊友 ${mates.size} 人`;
+    el.room.textContent = `隊友 ${mates.size} 人${role()}`;
   }
+  el.boss.disabled = el.ahead.disabled = mates.has(leader);  // 隊長離線的話大家可以自己選
+  el.aheadBy.textContent = mates.has(leader) ? "由隊長設定" : lead ? "全隊都會用這個秒數" : "";
 }
 
 function speak() {
   if (speechSynthesis.speaking) return;  // 還在念就等下一輪，不要互相打斷
-  const say = [...words, ...tracker.due(10, seconds())];
+  const say = [...words, ...tracker.due(ahead, seconds())];
   words = [];
   if (!say.length || !el.voice.checked) return;
   const speech = new SpeechSynthesisUtterance(say.map((w) => `注意${w}`).join("，"));
@@ -331,12 +383,19 @@ async function float() {
 el.share.onclick = share;
 el.float.onclick = float;
 el.join.onclick = join;
-el.create.onclick = () => { if (room) leave(); el.code.value = R.newCode(); join(); };
+el.create.onclick = () => {
+  if (room) leave();
+  el.code.value = R.newCode();
+  sessionStorage.setItem("lead", el.code.value);
+  join();
+};
 el.code.onkeydown = (event) => { if (event.key === "Enter") join(); };
 const linked = R.cleanCode(location.hash.slice(1));  // 網址後面加 #房號 可以直接帶入
 if (linked) el.code.value = linked;
 for (const boss of BOSSES) el.boss.append(new Option(boss.name));
 el.boss.onchange = choose;
+el.ahead.onchange = () => { setAhead(el.ahead.value); localStorage.setItem("ahead", ahead); };
+setAhead(localStorage.getItem("ahead"));
 choose();
 </script>
 </body>

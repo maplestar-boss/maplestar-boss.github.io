@@ -99,6 +99,9 @@
     return { x: start / width, y: first / height, w: (end - start) / width, h: (last + 1 - first) / height };
   }
 
+  // 還沒定位到血條時先用這個：16:9 全螢幕的標準位置
+  const USUAL = { x: 421 / 1920, y: 14 / 1080, w: 1156 / 1920, h: 22 / 1080 };
+
   // 單獨一格可能被特效蓋住而量歪，取最近幾次定位的中位數
   const steady = (boxes) => Object.fromEntries(
     ["x", "y", "w", "h"].map((k) => [k, percentile(boxes.map((b) => b[k]), 0.5)]));
@@ -124,6 +127,26 @@
     return 100 * median(lengths) / (x1 - x0);
   }
 
+  // 不管是哪隻王，血條的位置比例和外面那圈灰框都一樣，只有顏色不同。回傳血條的方框，可能有好幾個候選。
+  // 唯一的變數是視窗標題列有多高，從矮到高試一遍。單位同樣是 1080p 的像素
+  const isFrame = (r, g, b) => Math.max(r, g, b) - Math.min(r, g, b) <= 30 && Math.min(r, g, b) >= 90;
+  function findFrames(img) {
+    const { width, height } = img, found = [];
+    for (let title = 0; title < height * 0.08; title += Math.max(1, Math.round(height / 720))) {
+      const unit = Math.min((height - title) / 1080, width / 1920);
+      const x0 = Math.round(width / 2 - 539 * unit), x1 = Math.round(width / 2 + 617 * unit);
+      const y0 = Math.round(title + 14 * unit), y1 = Math.round(title + 36 * unit);
+      const line = (from, to) => {  // 框線很細，縮放後會差一個像素，取附近最完整的一列
+        let most = 0;
+        for (let y = Math.max(0, Math.round(from)); y <= Math.round(to); y++) most = Math.max(most, count(img, y, x0, x1, isFrame));
+        return most / (x1 - x0);
+      };
+      const score = line(y0 - 5 * unit, y0 - 2 * unit) + line(y1 + 2 * unit, y1 + 6 * unit);
+      if (score >= 0.9) found.push({ score, x0, y0, x1, y1 });
+    }
+    return found;
+  }
+
   const isGold = (r, g, b) => r > 110 && g > r * 0.6 && r - b > 70;
   const count = (img, y, x0, x1, test) =>
     rowMask(img, y, Math.round(x0), Math.round(x1), test).reduce((a, b) => a + b, 0);
@@ -139,6 +162,69 @@
       }
     }
     return by0;
+  }
+
+  // 任何王的血量：{hp, more, box}，box 是血條位置，沒有血條回 null。有些王的血條分好幾層，打完一層露出下一層的顏色，
+  // 這時 hp 是目前這一層剩多少，more 是 true（畫面上看不出總共幾層）
+  function readAny(img) {
+    // 通知欄也有一樣的灰框，所以裡面像不像血條也要算分
+    const reads = findFrames(img).map((frame) => ({ ...readFrame(img, frame), frame }))
+      .filter((r) => r.fit >= 0.6 && r.hp > 0);
+    if (!reads.length) return null;
+    const { hp, more, frame } = reads.reduce((a, b) => (b.fit * 2 + b.frame.score > a.fit * 2 + a.frame.score ? b : a));
+    const { x0, y0, x1, y1 } = frame, { width, height } = img;
+    return { hp, more, box: { x: x0 / width, y: y0 / height, w: (x1 - x0) / width, h: (y1 - y0) / height } };
+  }
+
+  function readFrame(img, frame) {
+    const { data, width } = img;
+    // 每一直行是什麼顏色：0–35 是色相（一格 10 度），-1 是灰色空白，-2 都不像
+    const hues = [], all = new Float32Array(36);
+    let empty = 0;
+    for (let x = frame.x0; x < frame.x1; x++) {
+      const votes = new Map();
+      for (let y = frame.y0 + 1; y < frame.y1 - 1; y++) {
+        const p = (y * width + x) * 4, r = data[p], g = data[p + 1], b = data[p + 2];
+        let hue = isEmpty(r, g, b) ? -1 : -2;
+        if (isColoured(r, g, b)) {
+          const high = Math.max(r, g, b), span = high - Math.min(r, g, b);
+          const turn = high === r ? (g - b) / span : high === g ? 2 + (b - r) / span : 4 + (r - g) / span;
+          hue = Math.round(turn * 6 + 36) % 36;
+        }
+        votes.set(hue, (votes.get(hue) ?? 0) + 1);
+      }
+      let [hue, most] = [...votes].reduce((a, b) => (b[1] > a[1] ? b : a));
+      if (hue >= 0) most += (votes.get((hue + 1) % 36) ?? 0) + (votes.get((hue + 35) % 36) ?? 0);
+      if (hue >= 0 && most < (frame.y1 - frame.y0 - 2) * 0.7) hue = -2;  // 整行同色才是血條，通知欄的金色字不是
+      hues.push(hue);
+      if (hue >= 0) all[hue]++;
+      else if (hue === -1) empty++;
+    }
+    const near = (a, b) => a >= 0 && Math.min((a - b + 36) % 36, (b - a + 36) % 36) <= 2;
+    const main = (except) => {  // 佔最多直行的顏色
+      let best = -1, most = 0;
+      for (let h = 0; h < 36; h++) {
+        let n = 0;
+        for (let k = 0; k < 36; k++) if (near(k, h) && !near(except, k)) n += all[k];
+        if (n > most) { most = n; best = h; }
+      }
+      return [best, most];
+    };
+    const [one] = main(-1), [two, twoSize] = main(one);
+    // 左邊是 a、右邊是 b 的話，分界在哪裡最合理
+    const split = (a, b) => {
+      const isB = (h) => (b === -1 ? h === -1 : near(h, b));
+      let score = hues.filter(isB).length, best = [score, 0];
+      hues.forEach((h, i) => {
+        score += near(h, a) - isB(h);
+        if (score > best[0]) best = [score, i + 1];
+      });
+      return { fit: best[0] / hues.length, at: best[1], more: b !== -1 };
+    };
+    const ways = [split(one, -1)];
+    if (twoSize > empty) ways.push(split(one, two), split(two, one));
+    const found = ways.reduce((a, b) => (b.fit > a.fit ? b : a));
+    return { fit: found.fit, hp: 100 * found.at / hues.length, more: found.more && found.at < hues.length };
   }
 
   // 這條血是不是 boss 本人的：女皇、凡雷恩下面一直有「Boss通知」欄，團長沒有。
@@ -296,7 +382,9 @@
     const [bx0, , bx1] = toPixels(bar, img);
     const cell = (bx1 - bx0) / 1156 * 2, w = 130, h = Math.floor(img.height * 0.135 / cell);
     const y0 = img.height * 0.845 + dy * cell;  // 訊息列兩行都要看，別的聊天會把技能訊息頂上去
-    return { data: strokes(sample(img, dx * cell, y0, cell, w, h), w, h), w, h };
+    // 超寬視窗帶標題列時，裁出來的圖比遊戲的 16:9 寬，用血條寬度推回左緣。只差兩三格是量測誤差，不動
+    const margin = Math.round((img.width - (bx1 - bx0) * 1920 / 1156) / 2 / cell), left = margin > 3 ? margin * cell : 0;
+    return { data: strokes(sample(img, left + dx * cell, y0, cell, w, h), w, h), w, h };
   }
 
   // glyphs: [{name, where: "notice"|"chat", w, h, data}]，data 要先用 prepare 處理過
@@ -330,7 +418,7 @@
     return [...found];
   }
 
-  const api = { findBar, steady, readBar, isQueen, guardName, isFresh, readSkills, noticeField, chatField, match, normalise, prepare };
+  const api = { USUAL, readAny, findBar, steady, readBar, isQueen, guardName, isFresh, readSkills, noticeField, chatField, match, normalise, prepare };
   if (typeof module !== "undefined") module.exports = api;
   else root.BossVision = api;
 })(typeof self !== "undefined" ? self : this);

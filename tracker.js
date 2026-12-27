@@ -5,51 +5,59 @@
   "use strict";
 
   // period 週期、lasts 效果持續（秒，0 = 不顯示）。stop 效果還在就不能打；watch 空檔算到這幾招
-  // 最早的那一招；lockAt 血量到這裡以下才會放鎖潛；gates [關卡, 提早幾個百分點說, 要說的話]；
-  // room 房號後綴，同名招式秒數不同，不同王不能混在一起；waves 要數第幾波的招式，full 幾波算滿；
-  // early 有沒有可能不到一輪就提早放
+  // 最早的那一招；from 血量到這裡以下才會放；manual 遊戲沒有文字可認，只能手動點；gates [關卡, 提早幾個百分點說, 要說的話]；
+  // waves 要數第幾波的招式，full 幾波算滿；
+  // early 有沒有可能不到一輪就提早放；tip 選這隻王時設定頁要說明的事
   const BOSSES = [
     {
       name: "西格諾斯",
       skills: [
         { name: "反盾", period: 80, lasts: 15 },
         { name: "變豬", period: 60, lasts: 0 },
-        { name: "鎖潛", period: 90, lasts: 60 },
+        { name: "鎖潛", period: 90, lasts: 60, from: 50 },
         { name: "活屍", period: 60, lasts: 10 },
         { name: "傳送", period: 90, lasts: 0 },
-        { name: "米哈逸", period: 70, lasts: 10 },
+        { name: "米哈逸", period: 70, lasts: 10, manual: true },
       ],
       early: true,  // 團長倒下後反盾會提早
       guards: true,  // 團長和神獸的血條會取代她的
       // 10% 沒秒掉會回到半血。抓得比較早，因為實戰影片裡有半秒內從 15% 打穿的
-      stop: ["反盾", "米哈逸"], watch: ["反盾", "變豬", "鎖潛", "傳送"], lockAt: 50,
+      stop: ["反盾", "米哈逸"], watch: ["反盾", "變豬", "鎖潛", "傳送"],
       gates: [[50, 3, "快到 50%，準備鎖潛活屍"], [10, 6, "快到 10%，小心回血"]],
-      room: "", waves: "", full: 0,
+      waves: "", full: 0,
+      tip: "打團長、被傳走、團長剛倒下時看不到女皇的血條，這段時間認不到反盾、變豬、鎖潛，要自己點技能格。"
+        + "最容易漏的是團長剛倒下時的反盾：看到她放就點「反盾」。",
     },
     {
       name: "凡雷恩",
       skills: [
         { name: "反盾", period: 70, lasts: 10 },
-        { name: "叫小怪", period: 90, lasts: 0 },
-        { name: "鎖潛", period: 90, lasts: 60 },
+        { name: "叫小怪", period: 90, lasts: 0, from: 60 },
+        { name: "鎖潛", period: 90, lasts: 60, from: 45 },
         { name: "消技", period: 60, lasts: 0 },
         { name: "小黑屋", period: 90, lasts: 0 },
       ],
       early: false,
-      stop: ["反盾"], watch: ["反盾", "鎖潛", "小黑屋"], lockAt: 45,
+      stop: ["反盾"], watch: ["反盾", "鎖潛", "小黑屋"],
       gates: [[60, 3, "快到 60%，停手等小怪"], [45, 3, "快到 45%，準備鎖潛"]],
-      room: "/vonleon", waves: "叫小怪", full: 7,
+      waves: "叫小怪", full: 7,
     },
     {
       // 招式沒有通知文字可認，只提醒血量關卡的全圖殺
       name: "阿卡伊農",
       skills: [],
-      early: false, stop: [], watch: [], lockAt: 0,
+      early: false, stop: [], watch: [],
       gates: [[80, 5, "快到 80%，準備擋全圖殺"], [60, 5, "快到 60%，準備擋全圖殺"],
         [40, 5, "快到 40%，準備擋全圖殺"], [20, 5, "快到 20%，全圖殺會連放兩次"]],
-      room: "/akairon", waves: "", full: 0,
+      waves: "", full: 0,
       noNotice: true,  // 血條下面沒有「Boss通知」欄
       once: true,      // 每關整場只放一次，回血再跌下來不會再放
+    },
+    {
+      name: "只看血量（任何王）",
+      skills: [],
+      early: false, stop: [], watch: [], gates: [], waves: "", full: 0,
+      any: true,
     },
   ];
   const SELF_ONLY = ["傳送", "小黑屋"];  // 只看得到自己中的
@@ -59,6 +67,7 @@
   const BACK = 2;     // 剛回來這幾秒內，遊戲會把上一則舊通知亮著重播一次
   const BURST = 30;   // 收尾爆發要的空檔：惡殺綁 8 秒接魔消，再加跑位
   const MISSED = 15;  // SELF_ONLY 的招式過這麼久沒看到就是別人中了，不再等它
+  const FORGET = 100; // 逾時這麼久就是上一場的記錄，當作沒記錄過
 
   class Tracker {
     constructor(boss = BOSSES[0]) {
@@ -69,7 +78,7 @@
       this.warned = new Map();  // 已經提醒過的是哪一次施放
       this.gates = new Set();
       this.percent = null;
-      this.locks = false;       // 打到過 lockAt，鎖潛才會出現
+      this.low = Infinity;      // 這一場打到過的最低血量
       this.wave = 0;            // 小怪叫到第幾波
       this.fullSaid = false;
       this.visibleAt = this.backAt = -Infinity;
@@ -140,6 +149,22 @@
       return this.cast.has(name) ? Math.max(0, this.cast.get(name) + this.byName.get(name).lasts - now) : 0;
     }
 
+    // 到時間後又過了幾秒還沒看到新的一次，沒看過是 Infinity
+    late(name, now) {
+      return this.cast.has(name) ? now - this.cast.get(name) - this.byName.get(name).period : Infinity;
+    }
+
+    // 這招的記錄狀態。missing 沒記錄到、late 到時間很久了還沒看到，兩種都可能是漏認；
+    // later 血量還沒到不會放；其餘都是有記錄到
+    state(name, now) {
+      const skill = this.byName.get(name), late = this.late(name, now);
+      if (late >= FORGET) return skill.manual ? "manual" : this.low > skill.from ? "later" : "missing";
+      if (this.activeLeft(name, now) > 0) return "active";
+      if (late > MISSED) return "late";
+      if (late >= 0) return "due";
+      return late >= -10 ? "soon" : now - this.cast.get(name) < 3 ? "fresh" : "";
+    }
+
     due(lead, now) {
       const names = this.boss.skills.map((s) => s.name).filter((n) => {
         const left = this.left(n, now);
@@ -157,10 +182,10 @@
         return { level: "danger", text: `${reflect.join("、")}中，停手 ${seconds} 秒` };
       }
       const { watch } = this.boss;
-      if (!watch.length) return { level: "info", text: "快到血量關卡會提醒" };
+      if (!watch.length) return { level: "info", text: this.boss.gates.length ? "快到血量關卡會提醒" : "只偵測血量" };
       const unknown = watch.filter((n) => !this.cast.has(n) && !SELF_ONLY.includes(n)
-        && (n !== "鎖潛" || this.locks));
-      if (unknown.length) return { level: "info", text: `等${unknown.join("、")}施放` };
+        && !(this.low > this.byName.get(n).from));
+      if (unknown.length) return { level: "info", text: `還沒記錄到${unknown.join("、")}` };
 
       const watched = watch.filter((n) => this.cast.has(n)
         && !(SELF_ONLY.includes(n) && now - this.cast.get(n) > this.byName.get(n).period + MISSED));
@@ -178,8 +203,8 @@
       const previous = this.percent;
       this.percent = percent;
       if (previous === null || Math.abs(previous - percent) > 5) return null;
-      if (percent <= this.boss.lockAt) this.locks = true;
-      else if (percent > 90) { this.locks = false; this.wave = 0; }  // 重打一場
+      if (percent > 90) this.wave = 0;  // 重打一場
+      this.low = percent > 90 ? percent : Math.min(this.low, percent);
       for (const [gate, lead, text] of this.boss.gates) {
         if (percent > (this.boss.once ? 90 : gate + lead + 5)) this.gates.delete(gate);
         else if (percent <= gate + lead && !this.gates.has(gate)) {
