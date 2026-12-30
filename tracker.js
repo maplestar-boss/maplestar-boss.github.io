@@ -5,7 +5,7 @@
   "use strict";
 
   // period 週期、lasts 效果持續（秒，0 = 不顯示）。stop 效果還在就不能打；watch 空檔算到這幾招
-  // 最早的那一招；from 血量到這裡以下才會放；manual 遊戲沒有文字可認，只能手動點；gates [關卡, 提早幾個百分點說, 要說的話]；
+  // 最早的那一招；from 血量到這裡以下才會放；manual 遊戲沒有文字可認，只能手動點；varies 間隔不固定，period 是最短的那個；gates [關卡, 提早幾個百分點說, 要說的話]；
   // waves 要數第幾波的招式，full 幾波算滿；
   // early 有沒有可能不到一輪就提早放；tip 選這隻王時設定頁要說明的事
   const BOSSES = [
@@ -52,6 +52,24 @@
       waves: "", full: 0,
       noNotice: true,  // 血條下面沒有「Boss通知」欄
       once: true,      // 每關整場只放一次，回血再跌下來不會再放
+    },
+    {
+      name: "皮卡啾（普通）",
+      skills: [{ name: "反盾", period: 43, lasts: 30, manual: true }],  // 兩場影片量到 43–45 秒一輪
+      early: false, stop: ["反盾"], watch: ["反盾"], gates: [], waves: "", full: 0,
+      any: true,
+      part: "雕像",  // 雕像、女神像和本體共用一條多層血條，最後的紅色那層才是本體
+      tip: "無法自動辨識技能，反盾要手動點：看到本體頭上亮起藍紫色圖示就點「反盾」，每次放都要點。"
+        + "倒數是用沒被消掉的反盾算的，被魔消或偷走的話，「停手」秒數不準，看圖示有沒有消失。",
+    },
+    {
+      name: "新東京杜納斯（一階秋葉原）",
+      // 三場影片量到盾亮 17–20 秒；兩次之間最短 44.5 秒，也有 62、108、129 秒的
+      skills: [{ name: "反盾", period: 44, lasts: 20, manual: true, varies: true }],
+      early: false, stop: ["反盾"], watch: ["反盾"], gates: [], waves: "", full: 0,
+      any: true,
+      tip: "無法自動辨識技能，反盾要手動點：看到杜納斯頭上亮起紫色盾牌就點「反盾」，每次放都要點。"
+        + "兩次反盾最少隔 44 秒，但有時會隔到兩分鐘，顯示「隨時」之後就要一直注意頭上。",
     },
     {
       name: "只看血量（任何王）",
@@ -160,7 +178,7 @@
       const skill = this.byName.get(name), late = this.late(name, now);
       if (late >= FORGET) return skill.manual ? "manual" : this.low > skill.from ? "later" : "missing";
       if (this.activeLeft(name, now) > 0) return "active";
-      if (late > MISSED) return "late";
+      if (late > MISSED && !skill.varies) return "late";
       if (late >= 0) return "due";
       return late >= -10 ? "soon" : now - this.cast.get(name) < 3 ? "fresh" : "";
     }
@@ -185,13 +203,15 @@
       if (!watch.length) return { level: "info", text: this.boss.gates.length ? "快到血量關卡會提醒" : "只偵測血量" };
       const unknown = watch.filter((n) => !this.cast.has(n) && !SELF_ONLY.includes(n)
         && !(this.low > this.byName.get(n).from));
+      const manual = watch.every((n) => this.byName.get(n).manual);
+      if (unknown.length && manual) return { level: "info", text: `認不到${unknown.join("、")}，看到請手動點` };
       if (unknown.length) return { level: "info", text: `還沒記錄到${unknown.join("、")}` };
 
       const watched = watch.filter((n) => this.cast.has(n)
         && !(SELF_ONLY.includes(n) && now - this.cast.get(n) > this.byName.get(n).period + MISSED));
       const due = watched.filter((n) => this.left(n, now) <= 0);
       if (due.length) {
-        return { level: "warn", text: `隨時會${due.slice(0, 2).join("、")}${due.length > 2 ? "等" : ""}` };
+        return { level: "warn", text: `隨時會${due.slice(0, 2).join("、")}${due.length > 2 ? "等" : ""}${manual ? "，放了要點" : ""}` };
       }
       const seconds = Math.min(...watched.map((n) => this.left(n, now)));
       const good = seconds >= BURST;

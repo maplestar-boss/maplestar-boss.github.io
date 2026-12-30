@@ -164,16 +164,16 @@
     return by0;
   }
 
-  // 任何王的血量：{hp, more, box}，box 是血條位置，沒有血條回 null。有些王的血條分好幾層，打完一層露出下一層的顏色，
-  // 這時 hp 是目前這一層剩多少，more 是 true（畫面上看不出總共幾層）
+  // 任何王的血量：{hp, more, red, box}，box 是血條位置，沒有血條回 null。有些王的血條分好幾層，打完一層露出下一層的顏色，
+  // 這時 hp 是目前這一層剩多少，more 是 true（畫面上看不出總共幾層）。red 是目前這一層是不是紅的
   function readAny(img) {
     // 通知欄也有一樣的灰框，所以裡面像不像血條也要算分
     const reads = findFrames(img).map((frame) => ({ ...readFrame(img, frame), frame }))
       .filter((r) => r.fit >= 0.6 && r.hp > 0);
     if (!reads.length) return null;
-    const { hp, more, frame } = reads.reduce((a, b) => (b.fit * 2 + b.frame.score > a.fit * 2 + a.frame.score ? b : a));
+    const { hp, more, red, frame } = reads.reduce((a, b) => (b.fit * 2 + b.frame.score > a.fit * 2 + a.frame.score ? b : a));
     const { x0, y0, x1, y1 } = frame, { width, height } = img;
-    return { hp, more, box: { x: x0 / width, y: y0 / height, w: (x1 - x0) / width, h: (y1 - y0) / height } };
+    return { hp, more, red, box: { x: x0 / width, y: y0 / height, w: (x1 - x0) / width, h: (y1 - y0) / height } };
   }
 
   function readFrame(img, frame) {
@@ -219,12 +219,12 @@
         score += near(h, a) - isB(h);
         if (score > best[0]) best = [score, i + 1];
       });
-      return { fit: best[0] / hues.length, at: best[1], more: b !== -1 };
+      return { fit: best[0] / hues.length, at: best[1], more: b !== -1, red: near(a, 0) };
     };
     const ways = [split(one, -1)];
     if (twoSize > empty) ways.push(split(one, two), split(two, one));
     const found = ways.reduce((a, b) => (b.fit > a.fit ? b : a));
-    return { fit: found.fit, hp: 100 * found.at / hues.length, more: found.more && found.at < hues.length };
+    return { fit: found.fit, hp: 100 * found.at / hues.length, more: found.more && found.at < hues.length, red: found.red };
   }
 
   // 這條血是不是 boss 本人的：女皇、凡雷恩下面一直有「Boss通知」欄，團長沒有。

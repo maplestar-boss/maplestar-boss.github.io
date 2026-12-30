@@ -53,6 +53,7 @@
   #alert.warn { background: #96600f; } #alert.good { background: #1f7a50; }
   #skills { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4em; }
   #skills button { padding: .3em 0; border-radius: 6px; background: var(--bg); text-align: center; line-height: 1.3; white-space: nowrap; }
+  #skills button:only-child { grid-column: 1 / -1; }
   #skills b { display: block; font-size: 1.45em; font-variant-numeric: tabular-nums; }
   #skills span { font-size: .85em; }
   /* 虛線框 = 沒有記錄到；橘色的可能是漏認 */
@@ -110,7 +111,7 @@
     <li>按「分享遊戲視窗」，在「視窗」分頁選楓星，不要選整個螢幕。遊戲不要縮到最小。</li>
     <li>Boss 血條完整露出來時會自動定位，不用校正。</li>
     <li>技能格有 ✓ 或紅底是有記錄到。橘色虛線框是沒記錄到：「未記錄」是還沒看過，「逾時」是到時間了卻沒看到。活屍、傳送、小黑屋要有人中招才看得到。</li>
-    <li>點技能格可以手動對時，米哈逸只能手動。畫面只在你的電腦上分析，送給隊友的只有技能秒數和血量。</li>
+    <li>點技能格可以手動對時，米哈逸、皮卡啾和杜納斯的反盾無法自動辨識，只能手動點。畫面只在你的電腦上分析，送給隊友的只有技能秒數和血量。</li>
   </ol>
 </main>
 
@@ -128,7 +129,7 @@ const seconds = () => performance.now() / 1000;
 
 let tracker = new Tracker();
 let room = null, track = null, bar = null, size = "", boxes = [];
-let shown = null;        // 自己畫面上的血條 {hp, at, who, more}，who 是團長或神獸的名字，more 是後面還有一層血
+let shown = null;        // 自己畫面上的血條 {hp, at, who, more}，who 是團長、神獸或雕像，more 是後面還有一層血
 let queen = null;        // 自己看到的 boss 血量 {hp, at}
 let mateHp = null;       // 隊友看到的 boss 血量 {hp, at}
 let notice = null;       // 血量關卡提醒 {text, until}
@@ -163,7 +164,11 @@ function look(frame) {
 
   if (tracker.boss.any) {
     const read = V.readAny(img);
-    if (read) { shown = { ...read, at: now, who: "" }; queen = { hp: read.hp, at: now }; }
+    if (read) {
+      const who = tracker.boss.part && (read.more || !read.red) ? tracker.boss.part : "";
+      shown = { hp: read.hp, at: now, who, more: read.more || who !== "" };
+      if (!who) queen = { hp: read.hp, at: now };
+    }
     el.status.textContent = recent(shown, 2) === null ? "偵測中，等 Boss 的血條出現…" : "偵測中";
     return;
   }
@@ -321,7 +326,7 @@ function render() {
   el.hp.className = hp === null || hp >= 50 || (own !== null && shown.more) ? "" : hp >= 20 ? "warn" : "danger";
   el.who.textContent = own === null ? "" : shown.who;
   el.source.textContent = own === null && mate !== null ? "隊友看到的血量"
-    : own !== null && shown.who ? (boss === null ? "" : `女皇 ${boss.toFixed(1)}%`)
+    : own !== null && shown.who && tracker.boss.guards ? (boss === null ? "" : `女皇 ${boss.toFixed(1)}%`)
     : own !== null ? (shown.more ? "打完還有下一條" : "") : !track ? "沒有在偵測" : bar ? "看不到血條" : "等血條出現";
   el.source.className = own === null && mate === null ? "dim warn" : "dim";
 
