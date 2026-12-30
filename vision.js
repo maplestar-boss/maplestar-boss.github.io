@@ -219,12 +219,14 @@
         score += near(h, a) - isB(h);
         if (score > best[0]) best = [score, i + 1];
       });
-      return { fit: best[0] / hues.length, at: best[1], more: b !== -1, red: near(a, 0) };
+      return { fit: best[0] / hues.length, at: best[1], more: b !== -1, main: a };
     };
     const ways = [split(one, -1)];
     if (twoSize > empty) ways.push(split(one, two), split(two, one));
     const found = ways.reduce((a, b) => (b.fit > a.fit ? b : a));
-    return { fit: found.fit, hp: 100 * found.at / hues.length, more: found.more && found.at < hues.length, red: found.red };
+    // main 是一段範圍的中心，會偏掉幾格，要看範圍內最多的那個色相才準
+    const peak = all.reduce((best, n, h) => (near(h, found.main) && n > (all[best] ?? 0) ? h : best), -1);
+    return { fit: found.fit, hp: 100 * found.at / hues.length, more: found.more && found.at < hues.length, red: near(peak, 0) };
   }
 
   // 這條血是不是 boss 本人的：女皇、凡雷恩下面一直有「Boss通知」欄，團長沒有。

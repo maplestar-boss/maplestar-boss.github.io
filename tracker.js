@@ -66,10 +66,13 @@
       name: "新東京杜納斯（一階秋葉原）",
       // 三場影片量到盾亮 17–20 秒；兩次之間最短 44.5 秒，也有 62、108、129 秒的
       skills: [{ name: "反盾", period: 44, lasts: 20, manual: true, varies: true }],
-      early: false, stop: ["反盾"], watch: ["反盾"], gates: [], waves: "", full: 0,
+      early: false, stop: ["反盾"], watch: ["反盾"],
+      gates: [[95, 1, "快到 95%，準備第一次反盾"]],  // 兩場影片都是跌破 95% 後 1–8 秒放第一次
+      waves: "", full: 0,
       any: true,
+      single: true,  // 只有紅色這一條血，右邊的綠色是空的部分，不是下一條
       tip: "無法自動辨識技能，反盾要手動點：看到杜納斯頭上亮起紫色盾牌就點「反盾」，每次放都要點。"
-        + "兩次反盾最少隔 44 秒，但有時會隔到兩分鐘，顯示「隨時」之後就要一直注意頭上。",
+        + "第一次在血量跌破 95% 後放，快到時會提醒。之後兩次最少隔 44 秒，但有時會隔到兩分鐘，顯示「隨時」之後就要一直注意頭上。",
     },
     {
       name: "只看血量（任何王）",
@@ -226,7 +229,7 @@
       if (percent > 90) this.wave = 0;  // 重打一場
       this.low = percent > 90 ? percent : Math.min(this.low, percent);
       for (const [gate, lead, text] of this.boss.gates) {
-        if (percent > (this.boss.once ? 90 : gate + lead + 5)) this.gates.delete(gate);
+        if (percent > (this.boss.once ? 90 : Math.min(99, gate + lead + 5))) this.gates.delete(gate);
         else if (percent <= gate + lead && !this.gates.has(gate)) {
           // 進出黑畫面時會有一兩格讀太低。整場只提醒一次的話不能因此當作過關，不然真的快到時就不說了
           if (percent > gate || !this.boss.once) this.gates.add(gate);
