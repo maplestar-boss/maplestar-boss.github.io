@@ -111,7 +111,7 @@
     <li>按「分享遊戲視窗」，在「視窗」分頁選楓星，不要選整個螢幕。遊戲不要縮到最小。</li>
     <li>Boss 血條完整露出來時會自動定位，不用校正。</li>
     <li>技能格有 ✓ 或紅底是有記錄到。橘色虛線框是沒記錄到：「未記錄」是還沒看過，「逾時」是到時間了卻沒看到。活屍、傳送、小黑屋要有人中招才看得到。</li>
-    <li>點技能格可以手動對時，米哈逸、皮卡啾和杜納斯的反盾無法自動辨識，只能手動點。畫面只在你的電腦上分析，送給隊友的只有技能秒數和血量。</li>
+    <li>點技能格可以手動對時，米哈逸和皮卡啾的反盾無法自動辨識，只能手動點。畫面只在你的電腦上分析，送給隊友的只有技能秒數和血量。</li>
   </ol>
 </main>
 
@@ -151,8 +151,9 @@ function checkGate(hp) {
 const canvas = new OffscreenCanvas(1, 1), pen = canvas.getContext("2d", { willReadFrequently: true });
 
 function look(frame) {
-  // 寬螢幕時血條和聊天框仍排在正中間 16:9 的範圍內，只取那一塊來看
-  const height = frame.displayHeight, width = Math.min(frame.displayWidth, Math.round(height * 16 / 9)), now = seconds();
+  // 寬螢幕時血條和聊天框仍排在正中間 16:9 的範圍內，只取那一塊來看。王頭上的圖示會跑到兩側，要看整個畫面
+  const height = frame.displayHeight, wide = tracker.boss.skills.some((s) => s.icon), now = seconds();
+  const width = wide ? frame.displayWidth : Math.min(frame.displayWidth, Math.round(height * 16 / 9));
   if (size !== `${width}x${height}`) {
     size = `${width}x${height}`;
     canvas.width = width; canvas.height = height;
@@ -168,7 +169,10 @@ function look(frame) {
       const who = tracker.boss.part && (read.more || !read.red) ? tracker.boss.part : "";
       shown = { hp: read.hp, at: now, who, more: !tracker.boss.single && (read.more || who !== "") };
       if (!who) { queen = { hp: read.hp, at: now }; checkGate(read.hp); }
+      bar = read.box;
     }
+    // 血條偶爾會被特效蓋住，盾牌大小用上次的位置換算就好
+    for (const { name, icon } of tracker.boss.skills) if (icon && bar && V.hasShield(img, bar)) tracker.feed([name], now);
     el.status.textContent = recent(shown, 2) === null ? "偵測中，等 Boss 的血條出現…" : "偵測中";
     return;
   }

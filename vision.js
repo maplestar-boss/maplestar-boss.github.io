@@ -420,7 +420,51 @@
     return [...found];
   }
 
-  const api = { USUAL, readAny, findBar, steady, readBar, isQueen, guardName, isFresh, readSkills, noticeField, chatField, match, normalise, prepare };
+  // -- 頭上的盾牌圖示 --------------------------------------------------------
+  // 杜納斯反盾時頭上會亮紫色盾牌，位置跟著他走，所以整個畫面都要找。
+  // 13×15 格的 RGB，一格是 1080p 的 3 個像素，由三場實戰影片平均而成
+  const SHIELD = { w: 13, h: 15, data: normalise(Uint8Array.from(atob("roVclnFOgltIf15okXeWuafNuanQppG1kXaQmn1/mntikXJQj3FKfmFLbldbYEtncF+OtanXx7voopPJgm+oopDAfmuMc2BvblxYeGNNV0ddXE98b2SXpJvGv7nbvrPbloa8XEuCsqbNj4WtaWGOX1R1XlBbbWWYopzNsq7RsKy9say/sKXNkoK4WEt4eXKHnpmspZ/Ekom6Y1mDsq7hvLbfg36fmpSqpp+1xbrhmYq/cGKUcmeImJGom5O1mI3Bj4W7wr3vq6LYfnOtcmeYmY65n5HCkIC6d2akZlaRoJTHsqXdkoXFj4K+raXeZlqic2axo5bVeGqjlIS9nYvIcmCjbVyjjH3Falypc2W1bV+mi4S6TkR/PDFra1+YW06FcWOXj3+2VUZ/YFKPSz1+PTFwVkqNWk6UZ2KGbWiAXlhwgXmZe3KRfXOQeG6MeG+Mhn2ccmqKUktmYFp4bmeUfXqPoJ2jj4ySu7e+oJyjqqWrqqWqm5ecn5yhq6ivf32ClZObjYmgpaG6pKKmkZCR2tnaubi5q6qqsrGxn56ftbS0r66vioqLoaCooJu0npXBj4+ZlJOUvb29sbGxra2ts7OzpKSloKCgj4+PlZWXi4eZkoiuhHKrnpi0mJafl5iYg4SDs7S0s7SznJ2dUVJRj4+QkY+YnJKzemeVaE6IinqtoZm6kI6XiYmJt7e3sbKxlJWUVVVXgn+LoJi0hG+id12JaEl1alCJi3ezqqHJoZ6wubm7sbKympqemJOmppjFhG+jfF+Pe117"), (c) => c.charCodeAt(0))) };
+  const MIN_SHIELD = 0.62;  // 三場影片：沒有盾牌時多在 0.5 以下，有盾牌多在 0.65 以上
+
+  // 畫面上有沒有盾牌。bar 是血條位置，用來換算大小
+  function hasShield(img, bar) {
+    const cell = bar.w * img.width / 1156 * 3, { w: tw, h: th, data: tpl } = SHIELD;
+    const w = Math.floor(img.width / cell), h = Math.floor(img.height / cell);
+    const small = new Float32Array(w * h * 3), hits = new Uint16Array(w * h);
+    for (let y = 0; y < img.height; y++) {
+      const row = Math.floor(y / cell) * w;
+      if (row >= w * h) break;
+      for (let x = 0, p = y * img.width * 4; x < img.width; x++, p += 4) {
+        const i = Math.floor(x / cell);
+        if (i >= w) break;
+        for (let c = 0; c < 3; c++) small[(row + i) * 3 + c] += img.data[p + c];
+        hits[row + i]++;
+      }
+    }
+    const violet = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) {
+      for (let c = 0; c < 3; c++) small[i * 3 + c] /= hits[i];
+      violet[i] = small[i * 3 + 2] - small[i * 3 + 1] > 25 && small[i * 3 + 2] > small[i * 3] ? 1 : 0;
+    }
+    for (let y = 0; y + th <= h; y++) for (let x = 0; x + tw <= w; x++) {
+      // 盾牌上半是紫的。先看中間那一排夠不夠紫，省掉九成以上的比對
+      let near = 0;
+      for (let i = 0; i < tw; i++) near += violet[(y + 6) * w + x + i];
+      if (near < tw * 0.6) continue;
+      let sum = 0, square = 0, cross = 0;
+      for (let j = 0, q = 0; j < th; j++) {
+        for (let p = ((y + j) * w + x) * 3, end = p + tw * 3; p < end; p++, q++) {
+          const v = small[p];
+          sum += v; square += v * v; cross += v * tpl[q];
+        }
+      }
+      const variance = square - sum * sum / tpl.length;
+      if (variance > tpl.length * 60 && cross / Math.sqrt(variance) >= MIN_SHIELD) return true;
+    }
+    return false;
+  }
+
+  const api = { USUAL, hasShield, readAny, findBar, steady, readBar, isQueen, guardName, isFresh, readSkills, noticeField, chatField, match, normalise, prepare };
   if (typeof module !== "undefined") module.exports = api;
   else root.BossVision = api;
 })(typeof self !== "undefined" ? self : this);

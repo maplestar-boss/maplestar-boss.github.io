@@ -5,7 +5,7 @@
   "use strict";
 
   // period 週期、lasts 效果持續（秒，0 = 不顯示）。stop 效果還在就不能打；watch 空檔算到這幾招
-  // 最早的那一招；from 血量到這裡以下才會放；manual 遊戲沒有文字可認，只能手動點；varies 間隔不固定，period 是最短的那個；gates [關卡, 提早幾個百分點說, 要說的話]；
+  // 最早的那一招；from 血量到這裡以下才會放；manual 遊戲沒有文字可認，只能手動點；icon 沒有文字，認的是頭上的圖示；varies 間隔不固定，period 是最短的那個；gates [關卡, 提早幾個百分點說, 要說的話]；
   // waves 要數第幾波的招式，full 幾波算滿；
   // early 有沒有可能不到一輪就提早放；tip 選這隻王時設定頁要說明的事
   const BOSSES = [
@@ -64,15 +64,15 @@
     },
     {
       name: "新東京杜納斯（一階秋葉原）",
-      // 三場影片量到盾亮 17–20 秒；兩次之間最短 44.5 秒，也有 62、108、129 秒的
-      skills: [{ name: "反盾", period: 44, lasts: 20, manual: true, varies: true }],
+      // 三場影片共 51 次：盾亮 11–21 秒，兩次之間 41–129 秒，不是固定的，所以不能點一次就一直循環
+      skills: [{ name: "反盾", period: 41, lasts: 20, from: 95, icon: true, varies: true }],
       early: false, stop: ["反盾"], watch: ["反盾"],
-      gates: [[95, 1, "快到 95%，準備第一次反盾"]],  // 兩場影片都是跌破 95% 後 1–8 秒放第一次
+      gates: [[95, 1, "快到 95%，準備第一次反盾"]],  // 兩場影片是跌破 95% 後約 1 秒和 13 秒放第一次
       waves: "", full: 0,
       any: true,
       single: true,  // 只有紅色這一條血，右邊的綠色是空的部分，不是下一條
-      tip: "無法自動辨識技能，反盾要手動點：看到杜納斯頭上亮起紫色盾牌就點「反盾」，每次放都要點。"
-        + "第一次在血量跌破 95% 後放，快到時會提醒。之後兩次最少隔 44 秒，但有時會隔到兩分鐘，顯示「隨時」之後就要一直注意頭上。",
+      tip: "看到杜納斯頭上亮起紫色盾牌會自動記錄反盾。離他太遠看不到、或盾牌被擋住時認不到，要自己點「反盾」；秒數不準也可以點一下重新起算。"
+        + "第一次在血量跌破 95% 後放，快到時會提醒。之後兩次最少隔 41 秒，但有時會隔到兩分鐘，顯示「隨時」之後就要一直注意頭上。",
     },
     {
       name: "只看血量（任何王）",
@@ -126,9 +126,11 @@
       const replay = !this.boss.early && now - this.backAt < BACK;
       const fresh = [];
       for (const name of names) {
-        if (!this.byName.has(name)) continue;
-        if (now - (this.seen.get(name) ?? -Infinity) > HOLD
-            && now - (this.cast.get(name) ?? -Infinity) > (replay ? this.byName.get(name).period - HOLD : LIT)) {
+        const skill = this.byName.get(name);
+        if (!skill) continue;
+        // 圖示跟著效果一起消失，也不會重播，效果結束後再看到就是新的一次
+        const same = skill.icon ? skill.lasts + 2 : replay ? skill.period - HOLD : LIT;
+        if (now - (this.seen.get(name) ?? -Infinity) > HOLD && now - (this.cast.get(name) ?? -Infinity) > same) {
           this.mark(name, now);
           fresh.push(name);
         }
@@ -212,6 +214,7 @@
 
       const watched = watch.filter((n) => this.cast.has(n)
         && !(SELF_ONLY.includes(n) && now - this.cast.get(n) > this.byName.get(n).period + MISSED));
+      if (!watched.length) return { level: "info", text: `${watch.join("、")}會自動倒數` };
       const due = watched.filter((n) => this.left(n, now) <= 0);
       if (due.length) {
         return { level: "warn", text: `隨時會${due.slice(0, 2).join("、")}${due.length > 2 ? "等" : ""}${manual ? "，放了要點" : ""}` };
